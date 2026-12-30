@@ -4,7 +4,7 @@ import { SkipBack, ChevronLeft, ChevronRight, SkipForward, Plus, Trash2, CheckCi
 import { useDibEgg } from '/src/hooks'
 import { SectionLabel, Button, Input, TracePreview, TraceStepBubble, Preference, Switch } from '/src/components'
 import { useProjectStore, usePDAVisualiserStore, useSteppingStore } from '/src/stores'
-import { closureWithPredicate, graphStepper, simulateFSA, simulatePDA } from '@automatarium/simulation'
+import { graphStepper, simulateFSA, simulatePDA } from '@automatarium/simulation'
 
 import { generateTrace as generateTraceFSA } from '@automatarium/simulation/src/simulateFSA'
 import { generateTrace as generateTracePDA, generateStack } from '@automatarium/simulation/src/simulatePDA'
@@ -39,6 +39,7 @@ import { FSAProjectGraph, PDAProjectGraph, TMProjectGraph, BaseAutomataTransitio
 
 import usePreferencesStore from 'frontend/src/stores/usePreferencesStore'
 import { useTranslation } from 'react-i18next'
+import { getTestingLabValidation } from './testingLabValidation'
 
 type SimulationResult = ExecutionResult & {transitionCount: number}
 type StepType = 'Forward' | 'Backward' | 'Reset'
@@ -385,17 +386,11 @@ const TestingLab = () => {
     // Try this for PDA as well - stack display
   }, [traceIdx])
 
-  // Update warnings
-  const noInitialState = [null, undefined].includes(graph?.initialState) || !graph?.states.find(s => s.id === graph?.initialState)
-  const noFinalState = !graph?.states.find(s => s.isFinal)
+  // Warnings about final states still provide feedback for TMs, but do not block execution.
+  const { noInitialState, noFinalState, pathToFinal, automataIsInvalid } = useMemo(
+    () => getTestingLabValidation(graph), [graph])
   const warnings = []
 
-  // Update disconnected warning
-  const pathToFinal = useMemo(() => {
-    // Solution to #359 - Concat the intial state to solve the problem that a legal 1 state (both initial and final) 0 transition machine can accept λ
-    const closure = closureWithPredicate(graph, graph.initialState, () => true)
-    return Array.from(closure).concat({ state: graph.initialState, transitions: [] }).some(({ state }) => graph.states.find(s => s.id === state)?.isFinal)
-  }, [graph])
   // Also part of #359 - No need to flag that there is a disconnection if # states <= 1
   if (noInitialState) { warnings.push(t('testing_lab.no_initial')) }
   if (noFinalState) { warnings.push(t('testing_lab.no_final')) } else if (!pathToFinal) { warnings.push(t('testing_lab.no_path')) }
@@ -407,7 +402,6 @@ const TestingLab = () => {
   const currentTrace = simulationResult?.trace.slice(0, traceIdx + 1) ?? []
   const inputIdx = currentTrace.map(tr => 'read' in tr && tr.read !== 'λ' ? 1 : 0).reduce((a, b) => a + b, 0) ?? 0
   const currentStateID = currentTrace?.[currentTrace.length - 1]?.to ?? graph?.initialState
-  const automataIsInvalid = noInitialState || noFinalState || !pathToFinal
 
   // Display the valid transitions that could be manually chosen
   const buttonsArray:JSX.Element[] = []
